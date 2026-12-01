@@ -65,3 +65,13 @@ export async function applySeasonCorrections(db:SQLiteDatabase, corrections:{id:
   });
   return changed;
 }
+
+/** User-confirmed catalogue correction; apply once and preserve later edits. */
+export async function correctPickledCabbageCategory(db:SQLiteDatabase):Promise<void> {
+  const key='pickled_cabbage_category_20261113';
+  await db.withExclusiveTransactionAsync(async tx=>{
+    if(await tx.getFirstAsync('SELECT value FROM local_metadata WHERE key=?',key))return;
+    await tx.runAsync("UPDATE ingredients SET ingredient_category='vegetable',updated_at=? WHERE name='酸菜' AND ingredient_category='seasoning' AND deleted_at IS NULL",new Date().toISOString());
+    await tx.runAsync('INSERT INTO local_metadata(key,value) VALUES (?,?)',key,'1');
+  });
+}

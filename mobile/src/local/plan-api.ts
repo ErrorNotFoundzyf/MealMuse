@@ -1,3 +1,4 @@
+import { readCombination, randomCombination, storeCombination, type CombinationKind } from './ingredient-combination.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { loadCandidatePool, publicDish } from './recommendation-data.ts';
 import { dishSignature } from './candidates.ts';
@@ -58,7 +59,7 @@ export function createLocalPlanApi(db:SQLiteDatabase,newId:()=>string) {
       if(!Array.isArray(selected)||selected.length>20||new Set(selected).size!==selected.length||selected.some(id=>typeof id!=='string'))throw new Error('已选菜品无效');
       const retained:MealDish[]=[];
       const catalog=new LocalCatalog(tx as SQLiteDatabase,newId);
-      for(const id of selected){const recipe=await catalog.getRecipe(id);if(recipe.is_hidden)throw new Error('已选菜谱已隐藏，请重新选择');retained.push(recipeToDish(recipe));}
+      for(const id of selected){const combo=await readCombination(tx,id);if(combo){retained.push(combo);continue;}const recipe=await catalog.getRecipe(id);if(recipe.is_hidden)throw new Error('已选菜谱已隐藏，请重新选择');retained.push(recipeToDish(recipe));}
       // Validate the requested base composition even if the existing selection fills every slot.
       if(Object.entries(counts).some(([k,v])=>!['meat','vegetable','soup'].includes(k)||!Number.isInteger(v)||Number(v)<0)||Object.values(counts).reduce((n,v)=>n+Number(v),0)<1||Object.values(counts).reduce((n,v)=>n+Number(v),0)>20)throw new Error('请设置1到20道荤菜、素菜和汤');
       const remaining:Record<string,number>={};for(const [category,count] of Object.entries(counts))remaining[category]=Math.max(0,Number(count)-retained.filter(d=>d.category_id===category).length);
@@ -133,6 +134,7 @@ export function createLocalPlanApi(db:SQLiteDatabase,newId:()=>string) {
       for (const id of body.selected_recipe_ids!) {
         const previous=source ? (JSON.parse(source.dishes) as MealDish[]).find(d=>d.recipe_id===id) : undefined;
         if (previous) { dishes.push(previous);continue; }
+        const combo=await readCombination(tx,id);if(combo){dishes.push(combo);continue;}
         const item=await catalog.getRecipe(id);
         if(item.is_hidden)throw new Error('所选菜谱已隐藏，请重新选择');
         const category=cats.find(c=>c.id===item.category_id);
@@ -151,11 +153,17 @@ export function createLocalPlanApi(db:SQLiteDatabase,newId:()=>string) {
       const used=new Set(dishes.map(dishSignature));let updated:MealDish[];
       if(body.action==='replace'){
         const target=dishes.find(d=>d.recipe_id===body.recipe_id);if(!target)throw new Error('请选择当前菜单中的一道菜');
-        const otherHearty=dishes.filter(d=>d.recipe_id!==target.recipe_id&&d.is_hearty).length;
-        const candidates=pool.filter(d=>d.category_id===target.category_id&&!used.has(dishSignature(d))&&(memory?.hearty_count==null||otherHearty+Number(d.is_hearty)===memory.hearty_count));
-        if(!candidates.length)throw new Error('这一类暂时没有其他合适的菜，当前菜单已保留');
-        const replacement=candidates[Math.floor(Math.random()*candidates.length)]!;
-        updated=dishes.map(d=>d.recipe_id===target.recipe_id?publicDish(replacement):d);
+        let replacement:MealDish;
+        if(target.source==='rule_combination'){
+          const preview=await randomCombination(tx,dishes.map(d=>d.recipe_id),target.recipe_id,(target.combination_kind||(target.is_hearty?'hearty':target.category_id)) as CombinationKind);
+          replacement=await storeCombination(tx,preview.ingredients.map(i=>i.ingredient_id),preview.combination_kind as CombinationKind);
+        }else{
+          const otherHearty=dishes.filter(d=>d.recipe_id!==target.recipe_id&&d.is_hearty).length;
+          const candidates=pool.filter(d=>d.category_id===target.category_id&&!used.has(dishSignature(d))&&(memory?.hearty_count==null||otherHearty+Number(d.is_hearty)===memory.hearty_count));
+          if(!candidates.length)throw new Error('这一类暂时没有其他合适的菜，当前菜单已保留');
+          replacement=publicDish(candidates[Math.floor(Math.random()*candidates.length)]!);
+        }
+        updated=dishes.map(d=>d.recipe_id===target.recipe_id?replacement:d);
         rejectedIds.push(target.recipe_id);rejectedSignatures.push(dishSignature(target));
       } else {
         const counts:Record<string,number>={};for(const dish of dishes)counts[dish.category_id]=(counts[dish.category_id]||0)+1;
@@ -165,7 +173,7 @@ export function createLocalPlanApi(db:SQLiteDatabase,newId:()=>string) {
       const id=newId(),now=new Date().toISOString();
       const mainCounts=Object.fromEntries(Object.entries(actual).filter(([key])=>['meat','vegetable','soup'].includes(key)));
       await tx.runAsync('INSERT INTO rule_plans(id,creation_key,creation_hash,last_request_key,last_payload_hash,people_count,category_counts,dishes,rejected_ids,rejected_signatures,allow_nonseasonal,revision,as_of_date,created_at,updated_at,ai_memory) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,body.request_key,digest,body.request_key,digest,body.people_count!,JSON.stringify(mainCounts),JSON.stringify(updated),JSON.stringify(rejectedIds),JSON.stringify(rejectedSignatures),Number(!!body.allow_nonseasonal),1,today(),now,now,memory?JSON.stringify(memory):null);
-      const retained=body.action==='replace' ? dishes.filter(d=>d.recipe_id!==body.recipe_id).map(d=>d.recipe_id) : [];
+      const retained=[...new Set([...(body.action==='replace' ? dishes.filter(d=>d.recipe_id!==body.recipe_id).map(d=>d.recipe_id) : []),...updated.filter(d=>d.source==='rule_combination').map(d=>d.recipe_id)])];
       await tx.runAsync('INSERT INTO local_metadata(key,value) VALUES (?,?)',`manual_plan:${id}`,JSON.stringify(retained));
       result=snapshot(await get(tx,id));
     });

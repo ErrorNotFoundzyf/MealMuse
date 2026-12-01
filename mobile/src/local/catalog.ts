@@ -42,7 +42,7 @@ export class LocalCatalog {
       const seasons=JSON.parse(i.seasons_json) as Season[];
       if (options.visibility !== 'all' && !!i.is_hidden !== (options.visibility==='hidden')) return false;
       if (query && !matched.has(i.id)) return false;
-      if (options.category && i.ingredient_category!==options.category) return false;
+      if (options.category && (i.ingredient_category||'other')!==options.category) return false;
       if (desired && !(desired==='unknown' ? !seasons.length : seasons.includes(desired as Season) || !!options.includeAllYear && seasons.includes('all_year'))) return false;
       return true;
     });

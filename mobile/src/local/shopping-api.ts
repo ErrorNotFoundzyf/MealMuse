@@ -1,3 +1,4 @@
+import { readCombination } from './ingredient-combination.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { LocalCatalog } from './catalog.ts';
 import { seasonForMonth,seasonStatus } from './season.ts';
@@ -30,7 +31,7 @@ export function createLocalShoppingApi(db:SQLiteDatabase) {
     const grouped=new Map<string,Row>();
     for(const id of body.recipe_ids){
       const saved=previous.find(d=>d.recipe_id===id);
-      const recipe=saved||await catalog.getRecipe(id);
+      const recipe=saved||(await readCombination(db,id))||await catalog.getRecipe(id);
       if(!saved && 'is_hidden' in recipe && recipe.is_hidden)throw new Error('所选菜谱已隐藏，请重新选择');
       for(const item of recipe.ingredients){
         if(!item.is_main)continue;

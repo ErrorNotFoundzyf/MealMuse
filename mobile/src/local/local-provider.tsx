@@ -6,7 +6,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { ApiContext } from '../api';
 import { Button, Page, s } from '../ui';
 import { openLocalDatabase } from './database';
-import { installInitialCatalog,applySeasonCorrections } from './catalog-seed';
+import { installInitialCatalog,applySeasonCorrections,correctPickledCabbageCategory } from './catalog-seed';
 import { createLocalApi } from './local-api';
 import seed from '../../assets/catalog-seed.json';
 import seasonCorrections from '../../assets/season-corrections-20261108.json';
@@ -16,7 +16,7 @@ export const useLocalDatabase=()=>useContext(DatabaseContext);
 
 export function LocalApiProvider({children}:React.PropsWithChildren) {
   const [db,setDb]=useState<SQLiteDatabase|null>(null),[error,setError]=useState(''),[attempt,setAttempt]=useState(0),[revision,setRevision]=useState(0),[generation,setGeneration]=useState('initial');
-  useEffect(()=>{let active=true;setError('');(async()=>{const database=await openLocalDatabase();await installInitialCatalog(database,seed);await applySeasonCorrections(database,seasonCorrections);const savedGeneration=await AsyncStorage.getItem('local-draft-generation');if(active){setGeneration(savedGeneration||'initial');setDb(database);}})().catch(e=>{if(active)setError(e instanceof Error?e.message:'本地数据打开失败');});return()=>{active=false;};},[attempt]);
+  useEffect(()=>{let active=true;setError('');(async()=>{const database=await openLocalDatabase();await installInitialCatalog(database,seed);await applySeasonCorrections(database,seasonCorrections);await correctPickledCabbageCategory(database);const savedGeneration=await AsyncStorage.getItem('local-draft-generation');if(active){setGeneration(savedGeneration||'initial');setDb(database);}})().catch(e=>{if(active)setError(e instanceof Error?e.message:'本地数据打开失败');});return()=>{active=false;};},[attempt]);
   const changed=useCallback(()=>setRevision(n=>n+1),[]);
   const restored=useCallback(async()=>{const next=Crypto.randomUUID();await AsyncStorage.setItem('local-draft-generation',next);setGeneration(next);changed();},[changed]);
   const localRequest=useMemo(()=>db?createLocalApi(db,()=>Crypto.randomUUID()):null,[db]);

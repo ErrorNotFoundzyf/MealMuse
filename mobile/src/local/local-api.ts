@@ -18,7 +18,7 @@ export function createLocalApi(db:SQLiteDatabase,newId:()=>string,aiOptions?:AiO
     let result:unknown;
     if(pathname==='/shopping-list'&&(options.method||'GET').toUpperCase()==='POST') result=await shopping(JSON.parse(String(options.body||'{}')));
     else if(pathname==='/meal-records'||pathname.startsWith('/meal-records/'))result=await meals(path,options);
-    else if(['/recommendations/discover','/recommendations/pantry'].includes(pathname) && options.method?.toUpperCase()==='POST')result=await discovery(pathname,options);
+    else if(['/recommendations/discover','/recommendations/pantry','/recommendations/combination'].includes(pathname) && options.method?.toUpperCase()==='POST')result=await discovery(pathname,options);
     else if(pathname==='/recommendations'||pathname.startsWith('/recommendations/'))result=await plans(path,options);
     else if(pathname==='/ai/status'||pathname.startsWith('/ai/')){if(!ai)throw new Error('请先配置 AI 设置');result=await ai(path,options);}
     else result=await catalog(path,options);

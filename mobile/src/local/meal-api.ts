@@ -1,3 +1,4 @@
+import { readCombination } from './ingredient-combination.ts';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { LocalCatalog } from './catalog.ts';
 import { loadCandidatePool, publicDish } from './recommendation-data.ts';
@@ -32,6 +33,8 @@ export function createLocalMealApi(db:SQLiteDatabase,newId:()=>string) {
     for (const id of ids) {
       const old=previous.find(d=>d.recipe_id===id);
       if (old) { result.push(old); continue; }
+      const combo=await readCombination(tx,id);
+      if(combo){result.push({...combo,is_hearty:!!combo.is_hearty,steps:combo.steps??null,notes:combo.notes??null,cook_time_minutes:combo.cook_time_minutes??null});continue;}
       const recipe=await catalog.getRecipe(id);
       if (recipe.is_hidden) throw new Error('所选菜谱已隐藏，请重新选择');
       const category=await tx.getFirstAsync<{name:string}>('SELECT name FROM dish_categories WHERE id=?',recipe.category_id);

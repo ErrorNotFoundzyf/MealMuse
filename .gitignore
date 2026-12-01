@@ -32,3 +32,4 @@ backend/auth.local.json
 node_modules/
 outputs/
 dist/
+deployment-probe/
